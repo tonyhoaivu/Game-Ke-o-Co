@@ -1,0 +1,6 @@
+{
+  "name": "Kéo Co Live",
+  "description": "Trò chơi Kéo Co tương tác trực tiếp trên TikTok Live, tối ưu màn hình dọc cho điện thoại.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
