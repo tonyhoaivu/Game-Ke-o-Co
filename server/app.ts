@@ -95,5 +95,5 @@ export function createBackendServer() {
     });
   });
 
-  return { app, httpServer, io };
+  return { app, httpServer, io, allowedOrigins };
 }

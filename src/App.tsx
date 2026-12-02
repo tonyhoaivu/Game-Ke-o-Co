@@ -172,6 +172,10 @@ export default function App() {
               tiktokStatus={game.tiktokStatus}
               isSimulating={game.isSimulating}
               isMuted={game.isMuted}
+              backendUrl={game.backendUrl}
+              backendConnected={game.backendConnected}
+              isVercelMissingBackend={game.isVercelMissingBackend}
+              onUpdateBackendUrl={game.updateBackendUrl}
               onConnect={game.connectTikTok}
               onDisconnect={game.disconnectTikTok}
               onToggleSimulating={() => game.setIsSimulating((prev) => !prev)}
@@ -216,6 +220,10 @@ export default function App() {
               tiktokStatus={game.tiktokStatus}
               isSimulating={game.isSimulating}
               isMuted={game.isMuted}
+              backendUrl={game.backendUrl}
+              backendConnected={game.backendConnected}
+              isVercelMissingBackend={game.isVercelMissingBackend}
+              onUpdateBackendUrl={game.updateBackendUrl}
               onConnect={game.connectTikTok}
               onDisconnect={game.disconnectTikTok}
               onToggleSimulating={() => game.setIsSimulating((prev) => !prev)}

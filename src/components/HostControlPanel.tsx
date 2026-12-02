@@ -19,6 +19,10 @@ interface HostControlPanelProps {
   tiktokStatus: TikTokStatusState;
   isSimulating: boolean;
   isMuted: boolean;
+  backendUrl: string;
+  backendConnected: boolean;
+  isVercelMissingBackend: boolean;
+  onUpdateBackendUrl: (url: string) => void;
   onConnect: (username: string) => void;
   onDisconnect: () => void;
   onToggleSimulating: () => void;
@@ -33,6 +37,10 @@ export function HostControlPanel({
   tiktokStatus,
   isSimulating,
   isMuted,
+  backendUrl,
+  backendConnected,
+  isVercelMissingBackend,
+  onUpdateBackendUrl,
   onConnect,
   onDisconnect,
   onToggleSimulating,
@@ -43,6 +51,8 @@ export function HostControlPanel({
   onResetMatch,
 }: HostControlPanelProps) {
   const [usernameInput, setUsernameInput] = useState('');
+  const [showBackendConfig, setShowBackendConfig] = useState(isVercelMissingBackend);
+  const [backendDraft, setBackendDraft] = useState(backendUrl);
 
   const isConnected = tiktokStatus.status === 'connected';
   const isConnecting = tiktokStatus.status === 'connecting';
@@ -156,6 +166,58 @@ export function HostControlPanel({
             <WifiOff className="w-4 h-4 shrink-0 mt-0.5 text-slate-400" />
           )}
           <span className="leading-relaxed">{tiktokStatus.message}</span>
+        </div>
+
+        {/* Backend URL Configuration */}
+        <div className="mt-3 pt-3 border-t border-white/10">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-slate-400">
+              Máy chủ Backend:{' '}
+              <span
+                className={
+                  backendConnected ? 'text-emerald-400 font-medium' : 'text-amber-300 font-medium'
+                }
+              >
+                {backendConnected
+                  ? 'Đã sẵn sàng'
+                  : isVercelMissingBackend
+                    ? 'Chưa cấu hình'
+                    : 'Đang chờ kết nối'}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowBackendConfig((prev) => !prev)}
+              className="text-xs font-medium text-[#2fd8e6] hover:underline py-1"
+            >
+              {showBackendConfig ? 'Ẩn cấu hình' : 'Đổi URL Backend'}
+            </button>
+          </div>
+
+          {showBackendConfig && (
+            <div className="mt-2 space-y-2">
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  value={backendDraft}
+                  onChange={(e) => setBackendDraft(e.target.value)}
+                  placeholder="https://keo-co-server.onrender.com"
+                  className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#090B10] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#2fd8e6]"
+                />
+                <button
+                  type="button"
+                  onClick={() => onUpdateBackendUrl(backendDraft)}
+                  className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white whitespace-nowrap shrink-0"
+                >
+                  Lưu URL
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Deploy thư mục <span className="text-slate-200 font-mono">server</span> lên Render hoặc Railway, bật{' '}
+                <span className="text-slate-200 font-mono">CORS_ORIGIN</span> đúng domain hiện tại rồi dán URL backend vào đây (hoặc đặt biến <span className="text-slate-200 font-mono">VITE_SERVER_URL</span> trên Vercel).
+              </p>
+            </div>
+          )}
         </div>
       </div>
 

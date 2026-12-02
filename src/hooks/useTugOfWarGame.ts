@@ -63,13 +63,36 @@ export function useTugOfWarGame(prefersReducedMotion: boolean) {
   const [isSimulating, setIsSimulating] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
 
-  const [tiktokStatus, setTiktokStatus] = useState<TikTokStatusState>({
-    status: 'idle',
-    message: 'Chưa kết nối phòng TikTok Live.',
+  const [backendUrl, setBackendUrl] = useState<string>(() => {
+    return (import.meta.env.VITE_SERVER_URL || '').trim().replace(/\/+$/, '');
+  });
+  const [backendConnected, setBackendConnected] = useState(false);
+
+  const isVercelMissingBackend =
+    typeof window !== 'undefined' &&
+    window.location.hostname.endsWith('.vercel.app') &&
+    !backendUrl;
+
+  const [tiktokStatus, setTiktokStatus] = useState<TikTokStatusState>(() => {
+    const envUrl = (import.meta.env.VITE_SERVER_URL || '').trim();
+    const isVercel =
+      typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app');
+    if (isVercel && !envUrl) {
+      return {
+        status: 'error',
+        message:
+          'Vercel chưa có địa chỉ Backend (VITE_SERVER_URL). Hãy deploy thư mục server lên Render/Railway rồi dán URL vào ô Địa chỉ Backend bên dưới hoặc đặt VITE_SERVER_URL trên Vercel.',
+      };
+    }
+    return {
+      status: 'idle',
+      message: 'Chưa kết nối phòng TikTok Live.',
+    };
   });
 
   // Mutable refs for atomic event processing without stale closures
   const socketRef = useRef<Socket | null>(null);
+  const pendingConnectRef = useRef<string | null>(null);
   const phaseRef = useRef<RoundPhase>('playing');
   const ropeRef = useRef<number>(ROPE_START);
   const blueForceRef = useRef<number>(0);
@@ -400,19 +423,53 @@ export function useTugOfWarGame(prefersReducedMotion: boolean) {
 
   // Socket.IO connection lifecycle
   useEffect(() => {
-    const serverUrl = import.meta.env.VITE_SERVER_URL?.trim();
-    const socket = io(serverUrl || undefined, {
-      transports: ['websocket', 'polling'],
+    if (isVercelMissingBackend) {
+      setBackendConnected(false);
+      socketRef.current = null;
+      return;
+    }
+
+    const socket = io(backendUrl || undefined, {
+      transports: ['polling', 'websocket'],
+      timeout: 20000,
+      reconnection: true,
+      reconnectionDelay: 2000,
+      reconnectionDelayMax: 6000,
       autoConnect: true,
     });
     socketRef.current = socket;
 
-    socket.on('connect_error', () => {
+    socket.on('connect', () => {
+      setBackendConnected(true);
+      if (pendingConnectRef.current) {
+        const queuedUsername = pendingConnectRef.current;
+        pendingConnectRef.current = null;
+        socket.emit('tiktok:connect', { username: queuedUsername });
+      } else {
+        setTiktokStatus((prev) =>
+          prev.status === 'error'
+            ? { status: 'idle', message: 'Đã kết nối máy chủ backend. Sẵn sàng nhập @username.' }
+            : prev
+        );
+      }
+    });
+
+    socket.on('disconnect', () => {
+      setBackendConnected(false);
+    });
+
+    socket.on('connect_error', (err) => {
+      setBackendConnected(false);
+      const target = backendUrl || window.location.origin;
+      const errMsg = err?.message || '';
+      const isCorsLikely = errMsg.toLowerCase().includes('cors');
       setTiktokStatus((prev) => {
-        if (prev.status === 'idle') return prev;
+        if (prev.status === 'idle' && !pendingConnectRef.current) return prev;
         return {
           status: 'error',
-          message: 'Không thể kết nối tới máy chủ backend Socket.IO.',
+          message: isCorsLikely
+            ? `Backend (${target}) chặn CORS. Hãy đặt CORS_ORIGIN=${window.location.origin} trên Render/Railway.`
+            : `Không thể kết nối tới máy chủ backend (${target}). Kiểm tra backend đã chạy và bật CORS_ORIGIN=${window.location.origin} chưa.`,
         };
       });
     });
@@ -451,8 +508,16 @@ export function useTugOfWarGame(prefersReducedMotion: boolean) {
       socket.removeAllListeners();
       socket.disconnect();
       socketRef.current = null;
+      setBackendConnected(false);
     };
-  }, [handleChatEvent, handleGiftEvent, handleLikeEvent, handleMemberEvent]);
+  }, [
+    backendUrl,
+    handleChatEvent,
+    handleGiftEvent,
+    handleLikeEvent,
+    handleMemberEvent,
+    isVercelMissingBackend,
+  ]);
 
   // Simulated audience loop
   useEffect(() => {
@@ -478,31 +543,68 @@ export function useTugOfWarGame(prefersReducedMotion: boolean) {
     return () => window.clearInterval(simInterval);
   }, [handleChatEvent, handleGiftEvent, handleLikeEvent, isSimulating]);
 
-  const connectTikTok = useCallback((username: string) => {
-    const trimmed = username.trim();
-    if (!trimmed) {
+  const updateBackendUrl = useCallback((rawUrl: string) => {
+    const cleaned = rawUrl.trim().replace(/\/+$/, '');
+    if (!cleaned) {
+      setBackendUrl('');
+      return;
+    }
+    if (!/^https?:\/\//i.test(cleaned)) {
       setTiktokStatus({
         status: 'error',
-        message: 'Vui lòng nhập @username của host trước khi kết nối.',
+        message: 'Địa chỉ Backend phải bắt đầu bằng https:// hoặc http://',
       });
       return;
     }
-    if (!socketRef.current?.connected) {
-      setTiktokStatus({
-        status: 'error',
-        message: 'Máy chủ backend chưa sẵn sàng. Vui lòng thử lại sau giây lát.',
-      });
-      return;
-    }
+    setBackendUrl(cleaned);
     setTiktokStatus({
       status: 'connecting',
-      username: trimmed.replace(/^@+/, ''),
-      message: `Đang kết nối tới phòng live @${trimmed.replace(/^@+/, '')}...`,
+      message: `Đang kết nối tới máy chủ backend ${cleaned}...`,
     });
-    socketRef.current.emit('tiktok:connect', { username: trimmed });
   }, []);
 
+  const connectTikTok = useCallback(
+    (username: string) => {
+      const trimmed = username.trim();
+      if (!trimmed) {
+        setTiktokStatus({
+          status: 'error',
+          message: 'Vui lòng nhập @username của host trước khi kết nối.',
+        });
+        return;
+      }
+      if (isVercelMissingBackend) {
+        setTiktokStatus({
+          status: 'error',
+          message:
+            'Chưa có địa chỉ Backend. Hãy deploy thư mục server lên Render/Railway rồi dán URL vào ô Địa chỉ Backend bên dưới (hoặc đặt VITE_SERVER_URL trên Vercel).',
+        });
+        return;
+      }
+      const cleanName = trimmed.replace(/^@+/, '');
+      if (!socketRef.current || !socketRef.current.connected) {
+        pendingConnectRef.current = trimmed;
+        setTiktokStatus({
+          status: 'connecting',
+          username: cleanName,
+          message: `Đang kết nối máy chủ backend và vào phòng @${cleanName}...`,
+        });
+        socketRef.current?.connect();
+        return;
+      }
+      pendingConnectRef.current = null;
+      setTiktokStatus({
+        status: 'connecting',
+        username: cleanName,
+        message: `Đang kết nối tới phòng live @${cleanName}...`,
+      });
+      socketRef.current.emit('tiktok:connect', { username: trimmed });
+    },
+    [isVercelMissingBackend]
+  );
+
   const disconnectTikTok = useCallback(() => {
+    pendingConnectRef.current = null;
     socketRef.current?.emit('tiktok:disconnect');
   }, []);
 
@@ -563,6 +665,10 @@ export function useTugOfWarGame(prefersReducedMotion: boolean) {
     setIsSimulating,
     isMuted,
     toggleMuted,
+    backendUrl,
+    backendConnected,
+    isVercelMissingBackend,
+    updateBackendUrl,
     tiktokStatus,
     connectTikTok,
     disconnectTikTok,
